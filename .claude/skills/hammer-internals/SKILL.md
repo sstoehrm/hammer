@@ -189,6 +189,23 @@ can't draw. On `webglcontextrestored` it calls `draw/queue!`, which requests a f
 | Throw doesn't crash the app | binding init → nil slot; body throw → old DOM kept; the runner catches per instance. It is reported through `hammer.log/report!`: the console (or the `on-error!` reporter), and a throw from the next `testing/flush!` |
 | `:style {:backgroundColor …}` does nothing | style keys are CSS names (`:background-color`); dev builds warn. A string `:style` sets `cssText` |
 
+## Performance work
+
+- **Measure before and after**, in a real browser, on `:advanced` builds of both
+  versions, alternating between them; also compare the old build with itself:
+  differences of 5–15% on sub-5 ms operations are often noise. jsdom timings and
+  dev builds say nothing. The reference is js-framework-benchmark (numbers and
+  the ideas already in place: `docs/performance.md`); canvas: `bb bench-canvas`.
+- It covers only id-only row components. Also measure a list whose items are
+  inline in a `for`, plain hiccup from a helper fn, and `:class`/`:style`
+  collections: they run different code (`set-hole!`, `normalize`/`set-attrs!`).
+- `vector?`, `seq?`, `coll?` and `satisfies?` are slow (`native-satisfies?`) for
+  strings, numbers and deftypes without protocols such as `VNode`. On a
+  per-hole or per-kid path, test `scalar?` or `(instance? VNode x)` first.
+- There, use `reduce-kv`/`reduce` instead of `doseq` or lazy seqs, `aget`
+  instead of destructuring JS arrays, `keyword-identical?` for keywords, and
+  `identical?` for strings (it is `===`); `=` and `not=` are function calls.
+
 ## Testing
 
 Use `hammer.testing/flush!` (drain + flush, max 10 rounds) instead of awaiting
@@ -199,4 +216,11 @@ Wrap code that triggers errors on purpose in `expect-errors` (it returns the
 reports) or `hammer.test-util/capture-errors`/`capture-warnings` (which do that
 and also return the console args). Use `renders`/`reset-renders!` to assert which
 components re-rendered and `reset-app!` as a `:before` fixture. Run with
-`npm test`; `bb loc` reports the core size.
+`npm test`; `bb loc` reports the core size. CI also runs
+`clojure -M:lint --fail-level error --lint src test examples/*/src size bench/canvas/src`,
+`bb sizes` (fails if a bundle carries another variant's namespaces) and
+release builds of the benches and examples, where a warning can be an error.
+
+When public behavior changes, update `docs/develop-with-a-hammer.md` and the
+`hammer-app` skill (`plugins/hammer-app/skills/hammer-app/`) in the same change.
+Users get the skill from the latest release tag, not from `main`.

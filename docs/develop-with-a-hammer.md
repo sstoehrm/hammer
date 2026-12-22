@@ -7,17 +7,15 @@ errors, testing, and Canvas 2D / WebGL2 drawing. For *why* it is fast, see
 ## Setup
 
 hammer is a git dependency and needs no npm packages of its own. In `deps.edn`,
-pin a release tag and the commit it points at (`git rev-parse --short v0.1.2`,
-or the release page on GitHub):
+pin a release tag and the commit it points at (from `git ls-remote --tags
+--sort=-v:refname https://github.com/sstoehrm/hammer.git`, or the release page on
+GitHub):
 
 ```clojure
-io.github.sstoehrm/hammer {:git/url "git@github.com:sstoehrm/hammer.git"
-                           :git/tag "v0.1.2"
-                           :git/sha "<short sha of v0.1.2>"}
+io.github.sstoehrm/hammer {:git/url "https://github.com/sstoehrm/hammer.git"
+                           :git/tag "<tag>"
+                           :git/sha "<short sha of the tag>"}
 ```
-
-The repository is private for now, so the SSH URL needs a GitHub key with
-access to it.
 
 With shadow-cljs, set `:deps true` in `shadow-cljs.edn` so it reads `deps.edn`
 (and put `thheller/shadow-cljs` there too). Require `hammer.core`; the build's
