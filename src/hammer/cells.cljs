@@ -124,7 +124,8 @@
              (subscribe! cell)
              (aset vals i (cell-value cell)))
 
-           (satisfies? IWatchable v)
+           ;; primitives first: satisfies? is slow for them
+           (and (not (string? v)) (not (number? v)) (not (boolean? v)) (satisfies? IWatchable v))
            (let [cell (Cell. inst i 2 nil nil false)]
              (aset cells i cell)
              (add-watch v cell (fn [_ _ o nv] (when-not (identical? o nv) (mark! cell))))

@@ -31,8 +31,24 @@
           (.set tag-cache s v)
           v))))
 
-(defn- class-str [c]
-  (if (coll? c) (str/join " " (remove nil? c)) c))
+(defn- scalar?
+  "nil, a string or a number: checked before vector?/seq?/coll?, which take
+  cljs's slow native-satisfies? path for JS primitives."
+  [x]
+  (or (nil? x) (string? x) (number? x)))
+
+(defn- class-str
+  "A collection's non-nil items joined with spaces; anything else as is."
+  [c]
+  (if (and (not (scalar? c)) (coll? c))
+    (or (reduce (fn [acc x]
+                  (cond
+                    (nil? x) acc
+                    (nil? acc) (str x)
+                    :else (str acc " " x)))
+                nil c)
+        "")
+    c))
 
 (defn- text-vnode [s] (VNode. :text nil s nil nil nil nil nil nil nil))
 
@@ -41,7 +57,9 @@
 (defn- push-kid! [out x]
   (cond
     (or (nil? x) (false? x)) out
-    (seq? x) (reduce push-kid! out x)
+    ;; before seq?, which is slow for a type without protocols
+    (instance? VNode x) (doto out (.push x))
+    (and (not (scalar? x)) (seq? x)) (reduce push-kid! out x)
     :else (doto out (.push (normalize x)))))
 
 (defn- push-kids!
@@ -58,13 +76,17 @@
   [x]
   (cond
     (instance? VNode x) x
+    (string? x) (text-vnode x)
 
     (vector? x)
     (let [h (nth x 0)
           k (:key (meta x))]
       (if (cells/component? h)
         (VNode. :comp nil nil nil nil k h x nil nil)
-        (let [[tag id cls] (parse-tag h)
+        (let [^js tg (parse-tag h)
+              tag (aget tg 0)
+              id (aget tg 1)
+              cls (aget tg 2)
               a? (map? (nth x 1 nil))
               attrs (if a? (nth x 1) {})
               ;; :key in attrs is the element's key (metadata wins), never an attribute
@@ -135,14 +157,18 @@
     (if (string? v)
       (set! (.-cssText s) v)
       (let [old (if (string? old) (do (set! (.-cssText s) "") nil) old)]
-        (doseq [[sk sv] v]
-          (when (not= sv (get old sk))
-            (let [n (name sk)]
-              (when (and ^boolean goog/DEBUG (re-find #"[A-Z]" n) (not (str/starts-with? n "--")))
-                (log/report! :warn (str "hammer: :style keys are CSS names, got " (pr-str sk)) nil))
-              (.setProperty s n (str sv)))))
-        (doseq [[sk _] old]
-          (when-not (contains? v sk) (.removeProperty s (name sk))))))))
+        (reduce-kv (fn [_ sk sv]
+                     (when (not= sv (get old sk))
+                       (let [n (name sk)]
+                         (when (and ^boolean goog/DEBUG (re-find #"[A-Z]" n) (not (str/starts-with? n "--")))
+                           (log/report! :warn (str "hammer: :style keys are CSS names, got " (pr-str sk)) nil))
+                         (.setProperty s n (str sv))))
+                     nil)
+                   nil v)
+        (reduce-kv (fn [_ sk _]
+                     (when-not (contains? v sk) (.removeProperty s (name sk)))
+                     nil)
+                   nil old)))))
 
 (defn- set-prop!
   "Writes :value/:checked/:selected (n is its name) only if the live element differs."
@@ -159,9 +185,9 @@
 (defn- set-attr! [^js el k old v]
   (let [n (name k)]
     (cond
-      (= k :ref) nil
+      (keyword-identical? k :ref) nil
       (str/starts-with? n "on-") (set-on! el (subs n 3) v (not old))
-      (= k :style) (set-style! el old v)
+      (keyword-identical? k :style) (set-style! el old v)
       (prop? k) (set-prop! el n v)
       :else (set-plain! el n v))))
 
@@ -267,7 +293,9 @@
           (set! (.-proto d) n)
           n))))
 
-(defn- hiccup? [x] (or (vector? x) (seq? x) (instance? VNode x)))
+(defn- hiccup? [x]
+  (and (not (scalar? x))
+       (or (instance? VNode x) (vector? x) (seq? x))))
 
 (defn- text-of [x]
   (cond
@@ -289,7 +317,7 @@
   [^VNode v i one? ^js n o x depth]
   (let [^js regs (.-inst v)
         old (when regs (aget regs i))]
-    (if (and (not (string? x)) (hiccup? x))
+    (if (hiccup? x)
       (let [nu (push-kid! #js [] x)
             el (if one? n (.-parentNode n))
             end (when-not one? n)]
@@ -649,7 +677,7 @@
     (case (.-t nu)
       :text (let [el (.-el old)]
               (set! (.-el nu) el)
-              (when (not= (.-text old) (.-text nu))
+              (when-not (identical? (.-text old) (.-text nu)) ; both strings: ===
                 (set! (.-nodeValue ^js el) (.-text nu))))
       :el (let [el (.-el old)]
             (set! (.-el nu) el)
