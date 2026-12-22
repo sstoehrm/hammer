@@ -103,6 +103,19 @@
           [{:a nil :b "on"} {:a "on" :b nil} {:a ["p" nil "q"] :b [nil nil]} {:a "" :b ""}
            {:a [nil nil] :b ["z"]} {:a nil :b nil}]))
 
+;; both variants share class-str and push-kid!, so the values are spelled out here
+(defboth scalar-kinds [c k] [:p {:class c} k])
+
+(deftest class-and-kid-values
+  (doseq [[c cls] [[["a" nil "b"] "a b"] [[] ""] [[nil] ""] [["" "x"] " x"] [["a" :b 3 false] "a :b 3 false"]
+                   [(list "a" "b") "a b"] [#{"a"} "a"] [(map str [1 2]) "1 2"] ["s" "s"] [7 "7"] [nil nil]]
+          [k txt] [[0 "0"] ["" ""] [nil ""] [false ""] [true "true"] [:k ":k"] [(list 1 nil [:b 2] "x") "12x"]]]
+    (reset! state/app-db {:c c :k k})
+    (doseq [hic [[scalar-kinds] (scalar-kinds-plain c k)]]
+      (let [el (container)]
+        (dom/mount! hic el)
+        (is (= [cls txt] [(.getAttribute (.-firstChild el) "class") (.-textContent el)]) (pr-str c k))))))
+
 (defboth style-and-attrs [a b c]
   [:div {:style a :href b :data-x c :disabled c} [:a {:href b :title "static"} "l"]])
 

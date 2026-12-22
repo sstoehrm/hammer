@@ -21,8 +21,10 @@ you use them: `tracks-tubes.md` (`hammer.track`: events on db changes,
 ## Setup
 
 - hammer is a git dependency in `deps.edn` and needs no npm packages of its
-  own: `io.github.sstoehrm/hammer {:git/url "git@github.com:sstoehrm/hammer.git"
-  :git/tag "<tag>" :git/sha "<short sha of the tag>"}`.
+  own: `io.github.sstoehrm/hammer {:git/url "https://github.com/sstoehrm/hammer.git"
+  :git/tag "<tag>" :git/sha "<short sha of the tag>"}`. List the tags with
+  their commits, newest first (take the `^{}` line's sha if a tag has one):
+  `git ls-remote --tags --sort=-v:refname https://github.com/sstoehrm/hammer.git`.
 - With shadow-cljs, `:deps true` in `shadow-cljs.edn` makes shadow-cljs read
   `deps.edn`, so hammer and `thheller/shadow-cljs` go there. Don't add
   `org.clojure/clojurescript`: shadow-cljs brings the version it needs, and a
@@ -109,6 +111,7 @@ you use them: `tracks-tubes.md` (`hammer.track`: events on db changes,
 - `(dispatch [:id & args])` queues an event (microtask) and works from
   anywhere: handlers, promise callbacks, `js/window` listeners, timers.
   `dispatch-sync` runs it and renders now, and throws inside a handler.
+
 ## HTTP: the `:http` effect
 
 `(:require [hammer.http])` registers the `:http` effect (fetch-based). Use it
@@ -126,8 +129,8 @@ for every request, uploads included, instead of a `reg-fx` around `js/fetch`:
 ```
 
 - `:body`: a map, vector, seq or set is sent as JSON (`Content-Type` set for
-  you); a string, `js/File` or `js/Blob` is sent as is, with the `:headers`
-  you give. A GET with a `:body` is rejected: use `:params`.
+  you); a string, `js/File`, `js/Blob` or `js/FormData` is sent as is, with
+  the `:headers` you give (none for `FormData`: the browser sets its boundary). A GET with a `:body` is rejected: use `:params`.
 - The response is appended to the `:on-success` event, JSON keywordized
   (`:keywords? false` keeps string keys); a 204 or empty body gives `nil`.
 - `:on-failure` gets `{:uri :status :status-text :failure :response}`:
@@ -227,7 +230,25 @@ builds).
 
 `(mount! hiccup el db)` sets the db and renders into `el` (replacing its
 content); `(mount! hiccup el)` keeps the current db. Call it once: later db
-changes re-render the affected components by themselves.
+changes re-render the affected components by themselves. The exception is hot
+reload, which needs a remount that keeps the db (local atoms start over):
+`(defn ^:dev/after-load reload [] (mount! [page] (js/document.getElementById "app")))`.
+
+## Fast lists
+
+In order of effect, for lists of hundreds of items or more:
+
+- Make each item a component that takes its id and reads its own data:
+  `^{:key id} [row id]` with `[r [:rows id]]`, db shape `{:ids [..] :rows {id
+  {..}}}`. Changing one row then renders one row. The list component should
+  bind only `[:ids]`: if it also names `[:rows]`, it renders on every row change.
+- Per-row flags (selected, editing, hovered): `(is? [:selected] id)` in the row.
+- Pass ids, strings and event vectors as args, not inline fns.
+- Write hiccup literally in the `defc` body. Literal elements, also in the
+  tails of `if`/`when`/`let`/`cond`/`case` and in the body of `for`, compile to
+  cloned templates that update only their dynamic parts. Hiccup returned by a
+  helper function or built inside `(map (fn …))` works, but is built and
+  diffed in full on every render: use `for`, or make it a component.
 
 ## Large data and hot loops
 
