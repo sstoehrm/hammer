@@ -1,4 +1,4 @@
-{:source-paths ["src" "test" "examples/todomvc/src" "examples/canvas/src" "examples/gl/src" "size" "bench/canvas/src"]
+{:source-paths ["src" "test" "examples/todomvc/src" "examples/canvas/src" "examples/gl/src" "size" "bench/canvas/src" "bench/dom/src"]
  :dev-http {8280 "examples/todomvc/public"
             8290 "examples/canvas/public"
             8291 "examples/gl/public"}
@@ -28,4 +28,8 @@
                       :modules {:main {:init-fn bench-canvas.many/main}}}
           :bench-gl {:target :browser :output-dir "target/bench/bench-gl" :asset-path "/out/bench-gl"
                      :compiler-options {:infer-externs :auto :warnings-as-errors true}
-                     :modules {:main {:init-fn bench-canvas.gl/main}}}}}
+                     :modules {:main {:init-fn bench-canvas.gl/main}}}
+          ;; DOM benchmark (bench/dom); :bench-dom above belongs to the canvas one
+          :bench-dom-ops {:target :browser :output-dir "target/bench/bench-dom-ops" :asset-path "."
+                          :compiler-options {:infer-externs :auto :warnings-as-errors true}
+                          :modules {:main {:init-fn bench-dom.main/main}}}}}

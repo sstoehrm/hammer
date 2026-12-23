@@ -433,6 +433,7 @@ as a `:local/root` dep (`cd examples/counter && clj -M:dev` → http://localhost
 | `bb loc` | non-blank, non-comment lines in `src/hammer` |
 | `bb sizes` | builds the dom/canvas/gl size apps, prints raw and gzip sizes, fails if a bundle carries another variant's namespaces |
 | `bb bench-canvas` | the canvas benchmark ([bench/canvas](../bench/canvas/README.md)) |
+| `bb bench-dom --ref origin/main` | the DOM benchmark, working tree against a git ref ([bench/dom](../bench/dom/README.md)) |
 
 CI (`.github/workflows/ci.yml`) runs clj-kondo (failing on errors), the tests,
 `bb sizes`, the release builds and a jar build on every push to `main` and every

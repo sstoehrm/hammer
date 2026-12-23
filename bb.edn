@@ -117,4 +117,8 @@
              (when (seq bad)
                (println "FAIL: forbidden namespaces:" bad)
                (System/exit 1)))
-           (apply shell "node bench/canvas/run.mjs" *command-line-args*))}}}
+           (apply shell "node bench/canvas/run.mjs" *command-line-args*))}
+
+  bench-dom
+  {:doc "DOM benchmark: release-builds the working tree (and --ref <git ref> to compare with) and runs bench/dom/run.mjs, e.g. bb bench-dom --ref origin/main --scenario tpl"
+   :task (apply shell "node bench/dom/run.mjs" *command-line-args*)}}}
