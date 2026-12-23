@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // hammer DOM benchmark runner. See bench/dom/README.md.
 //
-//   node bench/dom/run.mjs [--ref GITREF] [--scenario REGEX] [--iterations N]
+//   node bench/dom/run.mjs [--ref GITREF] [--scenario a,b] [--iterations N]
 //                          [--layout] [--no-build]
 //
 // Release-builds the working tree, and hammer's src at --ref with the same
@@ -22,7 +22,7 @@ const ROUNDS = 4; // fresh pages per variant, start order rotating
 const WARMUPS = 15;
 
 function parseArgs(argv) {
-  const o = { ref: null, scenario: '', iterations: 25, layout: false, build: true };
+  const o = { ref: null, scenario: [''], iterations: 25, layout: false, build: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = () => {
       if (i + 1 >= argv.length) throw new Error(`missing value for ${a}`);
@@ -30,12 +30,12 @@ function parseArgs(argv) {
     };
     switch (a) {
       case '--ref': o.ref = v(); break;
-      case '--scenario': o.scenario = v(); break;
+      case '--scenario': o.scenario = v().split(','); break;
       case '--iterations': o.iterations = parseInt(v(), 10); break;
       case '--layout': o.layout = true; break;
       case '--no-build': o.build = false; break;
       case '-h': case '--help':
-        console.log('usage: node bench/dom/run.mjs [--ref GITREF] [--scenario REGEX] [--iterations N] [--layout] [--no-build]');
+        console.log('usage: node bench/dom/run.mjs [--ref GITREF] [--scenario a,b] [--iterations N] [--layout] [--no-build]');
         process.exit(0);
         break;
       default: throw new Error(`unknown argument ${a}`);
@@ -135,8 +135,7 @@ async function main() {
   };
   try {
     const p0 = await open(0);
-    const re = new RegExp(o.scenario);
-    const names = ((await p0.evaluate(() => window.names)) || []).filter(n => re.test(n));
+    const names = ((await p0.evaluate(() => window.names)) || []).filter(n => o.scenario.some(s => n.startsWith(s)));
     await p0.close();
     if (!names.length) throw new Error(errors[0] || `no scenario matches ${o.scenario}`);
 

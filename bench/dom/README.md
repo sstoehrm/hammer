@@ -8,14 +8,14 @@ frameworks see [docs/performance.md](../../docs/performance.md).
 ```sh
 bb bench-dom --ref origin/main              # working tree against main (git fetch first)
 bb bench-dom --ref origin/main --layout     # with style and layout included
-bb bench-dom --ref v0.1.3 --scenario 'tpl|swap'
+bb bench-dom --ref v0.1.3 --scenario tpl,swap
 bb bench-dom                                # working tree only, absolute times
 ```
 
 | Option | Default | |
 |---|---|---|
 | `--ref GITREF` | none | version to compare with (tag, branch, commit); only its `src` is used |
-| `--scenario REGEX` | all | scenarios to run |
+| `--scenario a,b` | all | scenarios to run, by name or start of name (`tpl`) |
 | `--iterations N` | 25 | measured runs per page; four fresh pages per variant |
 | `--layout` | off | force layout inside the measured time |
 | `--no-build` | off | reuse the previous builds |
