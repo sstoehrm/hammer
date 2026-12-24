@@ -64,7 +64,9 @@ per-hole regions. Update writes only holes whose value is not `identical?`;
 | literal string/number/keyword/`true` child, literal attr value | static in the skeleton (`nil`/`false` children vanish) |
 | other child expression | kid hole: text node for scalars, a region of vnodes for vectors/seqs/templates (switches at runtime) |
 | sole child of its element | kid hole owning the element (no anchor); otherwise the hole's text node is the region's end anchor |
-| `:class`, `:style`, other attrs with non-literal value | attr hole (`:class` joined with the tag's classes; a string `:style` sets `cssText`) |
+| `for` with one body form, as such a child | a loop that pushes normalized items into a `dom/Kids` array (no lazy seq), which becomes the region's kids as is; runs during the render, so a throwing item keeps the whole old DOM |
+| `:style` map literal, keyword keys, at most 8 | leading literal properties static; every property from the first dynamic one on is its own hole (kind 8), written in source order because a later one may override part of a shorthand |
+| `:class`, other `:style`, other attrs with non-literal value | attr hole (`:class` joined with the tag's classes; a string `:style` sets `cssText`) |
 | `:key` in a keyword-keyed literal attrs map | the template's key (unless `^{:key}` metadata is given), removed from the attrs; `normalize` does the same for plain hiccup |
 | `:on-*`, `:ref`, `:value/:checked/:selected` | always holes (expandos/properties aren't cloned) |
 | non-literal second item `[:td x]` | kid hole, but the whole template renders as plain hiccup whenever `x` is a map |
@@ -194,14 +196,19 @@ can't draw. On `webglcontextrestored` it calls `draw/queue!`, which requests a f
 - **Measure before and after**, in a real browser, on `:advanced` builds of both
   versions, alternating between them; also compare the old build with itself:
   differences of 5–15% on sub-5 ms operations are often noise. jsdom timings and
-  dev builds say nothing. The reference is js-framework-benchmark (numbers and
+  dev builds say nothing. `bb bench-dom --ref origin/main` does all this (`--layout`
+  includes layout; `bench/dom/README.md`). The reference is js-framework-benchmark (numbers and
   the ideas already in place: `docs/performance.md`); canvas: `bb bench-canvas`.
-- It covers only id-only row components. Also measure a list whose items are
+- js-framework-benchmark covers only id-only row components. Also measure a list whose items are
   inline in a `for`, plain hiccup from a helper fn, and `:class`/`:style`
   collections: they run different code (`set-hole!`, `normalize`/`set-attrs!`).
 - `vector?`, `seq?`, `coll?` and `satisfies?` are slow (`native-satisfies?`) for
   strings, numbers and deftypes without protocols such as `VNode`. On a
   per-hole or per-kid path, test `scalar?` or `(instance? VNode x)` first.
+- Tried without gain: batching runs of moved nodes into a fragment (moves are
+  native time), and inserting new items without a fragment (less script time,
+  nothing left once layout is included). Script-only gains on creating rows
+  mostly vanish in layout; measure both.
 - There, use `reduce-kv`/`reduce` instead of `doseq` or lazy seqs, `aget`
   instead of destructuring JS arrays, `keyword-identical?` for keywords, and
   `identical?` for strings (it is `===`); `=` and `not=` are function calls.
@@ -217,7 +224,7 @@ reports) or `hammer.test-util/capture-errors`/`capture-warnings` (which do that
 and also return the console args). Use `renders`/`reset-renders!` to assert which
 components re-rendered and `reset-app!` as a `:before` fixture. Run with
 `npm test`; `bb loc` reports the core size. CI also runs
-`clojure -M:lint --fail-level error --lint src test examples/*/src size bench/canvas/src`,
+`clojure -M:lint --fail-level error --lint src test examples/*/src size bench/canvas/src bench/dom/src`,
 `bb sizes` (fails if a bundle carries another variant's namespaces) and
 release builds of the benches and examples, where a warning can be an error.
 

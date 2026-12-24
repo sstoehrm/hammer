@@ -36,6 +36,22 @@
          (new hammer.dom/VNode :comp nil nil nil nil ~(:key (meta v)) ~h ~(with-meta hv nil) nil nil)
          ~hv))))
 
+(defn- compile-for
+  "(for bindings body) in hiccup position, body compiled: a loop that fills an
+  array instead of a lazy seq. Same bindings, modifiers and order; runs during
+  the render, not while the DOM is patched."
+  [[_ bindings body :as form] body*]
+  (if (and (vector? bindings) (even? (count bindings)) (>= (count bindings) 2))
+    (let [out (gensym "out")]
+      `(hammer.dom/Kids.
+        ~(if (= 2 (count bindings))
+           `(reduce (fn [~out ~(first bindings)] (hammer.dom/push-item! ~out ~body*))
+                    (cljs.core/array) ~(second bindings))
+           `(let [~out (cljs.core/array)]
+              (doseq ~bindings (hammer.dom/push-item! ~out ~body*))
+              ~out))))
+    form))
+
 (defn- compile-pos
   "Compiles the literal elements that are form's value: form itself, or the
   tails of the control forms below. Other positions (binding inits, call and
@@ -56,7 +72,7 @@
         "do" (if (> n 1) (at #{(dec n)}) form)
         "cond" (at (set (range 2 n 2)))
         "case" (at (into (set (range 3 n 2)) (when (odd? n) [(dec n)])))
-        "for" (if (= n 3) (at #{2}) form)
+        "for" (if (= n 3) (compile-for form (compile-pos ctx (nth form 2))) form)
         form))))
 
 (defn- attrs-at
@@ -82,6 +98,12 @@
 
 (defn- static-style? [x]
   (or (nil? x) (and (map? x) (every? keyword? (keys x)) (every? m/lit? (vals x)))))
+
+(defn- split-style?
+  "A :style map literal whose properties can be holes of their own: keyword
+  keys, and few enough to keep their source order (an array map)."
+  [x]
+  (and (map? x) (<= (count x) 8) (every? keyword? (keys x))))
 
 (defn- hole!
   "Binds expr to a fresh local, in source order; returns the local."
@@ -116,7 +138,19 @@
                  (str/starts-with? n "on-") (if (nil? x) [st hs] (hole 6 (subs n 3)))
                  (#{:value :checked :selected} k) (hole 5 n)
                  (= k :class) (if (static-class? x) [(assoc st k x) hs] (hole 3 (tag-classes tag)))
-                 (= k :style) (if (static-style? x) [(assoc st k x) hs] (hole 4 nil))
+                 (= k :style)
+                 (cond
+                   (static-style? x) [(assoc st k x) hs]
+                   ;; the literal properties before the first dynamic one are
+                   ;; static; the rest are written in source order, since a
+                   ;; later property may override part of an earlier one
+                   (split-style? x)
+                   (let [[lits dyns] (split-with (fn [[_ sv]] (m/lit? sv)) x)
+                         dyns (mapv (fn [[sk sv]] [sk (hole! ctx sv)]) dyns)]
+                     (vswap! plain-attrs assoc k (into (array-map) (concat lits dyns)))
+                     [(if (seq lits) (assoc st k (into (array-map) lits)) st)
+                      (into hs (map (fn [[sk h]] {:kind 8 :name (name sk) :path path :sym h})) dyns)])
+                   :else (hole 4 nil))
                  (m/lit? x) [(assoc st k x) hs]
                  :else (hole 2 n))))
            [{} []]

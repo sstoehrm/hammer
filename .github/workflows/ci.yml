@@ -51,7 +51,7 @@ jobs:
           key: deps-${{ hashFiles('deps.edn', 'shadow-cljs.edn', 'bb.edn') }}
 
       - name: Lint (clj-kondo, fails on errors)
-        run: clojure -M:lint --fail-level error --lint src test examples/*/src size bench/canvas/src
+        run: clojure -M:lint --fail-level error --lint src test examples/*/src size bench/canvas/src bench/dom/src
 
       - run: npm ci
 
@@ -62,7 +62,7 @@ jobs:
         run: bb sizes
 
       - name: Release builds compile without warnings
-        run: npx shadow-cljs release bench-canvas bench-dom bench-gl todomvc canvas-demo gl-demo
+        run: npx shadow-cljs release bench-canvas bench-dom bench-gl bench-dom-ops todomvc canvas-demo gl-demo
 
       - name: Release jar builds
         run: bb jar 0.0.0-ci

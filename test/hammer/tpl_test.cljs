@@ -545,3 +545,87 @@
   (let [el (container)]
     (dom/mount! [static-drag] el)
     (is (= "<li draggable=\"true\">x</li>" (.-innerHTML el)))))
+
+;; ---- compiled `for`: a loop into an array, with for's semantics
+
+(defboth for-forms [a b m]
+  [:div
+   [:ul (for [x a :let [y (* 2 x)] :when (odd? x) :while (< x 6)] [:li y])]
+   [:ul (for [x a z [:p :q]] ^{:key [x z]} [:li x (name z)])]
+   [:ul (for [[k {:keys [v]}] b] ^{:key k} [:li k v])]
+   [:p "n" (for [x a] (when (odd? x) x)) "m" (for [x a] (for [y [x x]] [:i y]))]
+   [:div m (for [x a] [:u x])]])
+
+(deftest for-forms-match
+  (check! for-forms for-forms-plain [:a :b :m]
+          [{:a [1 2 3] :b {:x {:v 1}}} {:a [3 2 1 7 5] :b (sorted-map :x {:v 2} :y {:v 3})} {:a nil :b nil}
+           {:a (range 5) :b [[:z {:v 0}]]} {:a #js [1 2] :b nil :m {:title "attrs"}} {:a #{4} :b {}} {:a '(9) :b {:x {:v 1}}}]
+          false)) ; the :m map renders its template as plain hiccup
+
+(defc for-boom [] [ks [:ks]] [:div [:h1 (count ks)] [:ul (for [k ks] [:li (if (= k 3) (throw (js/Error. "nope")) k)])]])
+
+(deftest for-item-throw-keeps-the-whole-dom
+  (reset! state/app-db {:ks [1 2]})
+  (let [el (container)]
+    (dom/mount! [for-boom] el)
+    (is (= 1 (count (t/expect-errors #(events/dispatch-sync [:set :ks [1 2 3]])))))
+    (is (= "<div><h1>2</h1><ul><li>1</li><li>2</li></ul></div>" (.-innerHTML el)) "nothing half-patched")
+    (events/dispatch-sync [:set :ks [4]])
+    (is (= "<div><h1>1</h1><ul><li>4</li></ul></div>" (.-innerHTML el)))))
+
+;; ---- literal :style maps: a hole per dynamic property
+
+(defc split-style [] [a [:a] b [:b]]
+  [:div {:style {:color "red" :margin a :margin-left "3px" :padding-top b}}
+   [:p {:style {:top a :left "1px" :right "1px" :bottom "1px" :width "1px" :height "1px" :color "red"
+                :margin "1px" :padding-top b}} "nine keys"]])
+
+(deftest split-style-updates
+  (reset! state/app-db {:a "1px" :b "2px"})
+  (let [el (container)
+        css (fn [sel p] (.getPropertyValue (.-style (.querySelector el sel)) p))]
+    (dom/mount! [split-style] el)
+    (doseq [[a b pad] [["1px" "2px" "2px"] ["4px" nil ""] [nil "2px" "2px"] [nil nil ""] ["5px" 0 "0px"]]]
+      (events/dispatch-sync [:set :a a])
+      (events/dispatch-sync [:set :b b])
+      (is (= ["red" pad (or a "") "red" pad (or a "") "1px"]
+             [(css "div" "color") (css "div" "padding-top") (css "div" "margin-right")
+              (css "p" "color") (css "p" "padding-top") (css "p" "top") (css "p" "left")])))))
+
+(deftest split-style-keeps-source-order
+  (reset! state/app-db {:a "1px" :b nil})
+  (let [el (container)]
+    (dom/mount! [split-style] el)
+    (is (= "3px" (.. el -firstChild -style -marginLeft)) "a later literal overrides an earlier dynamic shorthand")
+    (events/dispatch-sync [:set :a "5px"])
+    (is (= "5px" (.. el -firstChild -style -marginLeft)) "an update writes only the property that changed")))
+
+;; ---- keyed lists whose kids stay in order
+
+(defc kept-leaf [k t] [] [:li (str k) "-" t])
+(defc kept [] [ks [:ks] t [:t]] [:ul (for [k ks] ^{:key k} [kept-leaf k t])])
+
+(deftest kept-keys-reuse-nodes
+  (doseq [mk [identity str #(vector :k %)]]        ; js/Map keys and persistent-map keys
+    (reset! state/app-db {:ks (mapv mk (range 6)) :t 0})
+    (let [el (container)
+          lis #(vec (.querySelectorAll el "li"))
+          go! (fn [ks t] (events/dispatch-sync [:set :t t]) (events/dispatch-sync [:set :ks (mapv mk ks)]))
+          txt (fn [ks t] (mapv #(str (mk %) "-" t) ks))]
+      (dom/mount! [kept] el)
+      (go! (range 6) 1)                            ; the keys are known unique from here on
+      (let [before (lis)]
+        (doseq [[ks t] [[(range 6) 2] [[0 1 4 5] 3] [[1 4 5] 3] [[1 4] 4] [[1 4 9] 4] [[9 1] 5] [[9] 6] [[] 6] [[1 2] 7]]]
+          (go! ks t)
+          (is (= (txt ks t) (mapv #(.-textContent %) (lis))) (pr-str ks))
+          (when (= ks [1 4]) (is (= [(before 1) (before 4)] (lis)) "same nodes")))))))
+
+(deftest duplicate-keys-still-warn-after-unique-ones
+  (reset! state/app-db {:ks [1 2 3] :t 0})
+  (let [el (container)]
+    (dom/mount! [kept] el)
+    (events/dispatch-sync [:set :t 1])
+    (is (= [:warn] (mapv :level (t/expect-errors #(events/dispatch-sync [:set :ks [1 1]])))))
+    (is (= "1-11-1" (.-textContent el)))
+    (events/dispatch-sync [:set :ks [1 2]])
+    (is (= "1-12-1" (.-textContent el)))))

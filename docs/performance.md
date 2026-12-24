@@ -46,15 +46,17 @@ compiled by the macro into a template: the static part is built into real DOM
 once and `cloneNode`d for each instance, and only the dynamic parts ("holes":
 a text, an attribute, a class, a child list) are kept as values. An update
 compares hole by hole (`identical?`) and writes only the holes that changed. The
-static parts are never diffed.
+static parts are never diffed. A `for` in the body compiles to a plain loop
+that fills an array, and a literal `:style` map to one hole per dynamic property.
 
 **One batch per tick.** `dispatch` queues events in a microtask; all events
 of a tick run first, then one render pass updates the marked instances,
 parents before children, before the browser paints. Ten events in a row render
 once.
 
-**Keyed lists move little.** The keyed diff patches the unchanged prefix and
-suffix in place, matches the middle by key, and moves only the items outside
+**Keyed lists move little.** When the keys are the old ones, or the old ones
+with one run removed, items are patched pairwise without a key index. Otherwise
+the keyed diff patches the unchanged prefix and suffix in place, matches the middle by key, and moves only the items outside
 the longest run that kept its order (a longest increasing subsequence). New
 items go in through one `DocumentFragment`; clearing a list is one
 `textContent = ""`.

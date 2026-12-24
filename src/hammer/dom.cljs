@@ -52,6 +52,10 @@
 
 (defn- text-vnode [s] (VNode. :text nil s nil nil nil nil nil nil nil))
 
+;; What a compiled `for` returns: its items, already normalized, in a js array
+;; that nothing else refers to (so it can become a region's kids as is).
+(deftype Kids [arr])
+
 (declare normalize)
 
 (defn- push-kid! [out x]
@@ -59,8 +63,14 @@
     (or (nil? x) (false? x)) out
     ;; before seq?, which is slow for a type without protocols
     (instance? VNode x) (doto out (.push x))
+    (instance? Kids x) (do (.forEach ^js (.-arr ^Kids x) (fn [k] (.push out k))) out)
     (and (not (scalar? x)) (seq? x)) (reduce push-kid! out x)
     :else (doto out (.push (normalize x)))))
+
+(defn push-item!
+  "Adds one item of a compiled `for` to its array."
+  [out x]
+  (push-kid! out x))
 
 (defn- push-kids!
   "Normalizes the children of hiccup vector v from index i on."
@@ -149,6 +159,13 @@
     (when reg? (.add new-types t))
     (gobj/set hs t v)))
 
+(defn- set-css!
+  "Writes CSS property n (nil or \"\" removes it)."
+  [^js style n v]
+  (when (and ^boolean goog/DEBUG (re-find #"[A-Z]" n) (not (str/starts-with? n "--")))
+    (log/report! :warn (str "hammer: :style keys are CSS names, got :" n) nil))
+  (.setProperty style n (str v)))
+
 (defn- set-style!
   "A map of CSS property names is diffed against old; a string replaces
   cssText."
@@ -159,10 +176,7 @@
       (let [old (if (string? old) (do (set! (.-cssText s) "") nil) old)]
         (reduce-kv (fn [_ sk sv]
                      (when (not= sv (get old sk))
-                       (let [n (name sk)]
-                         (when (and ^boolean goog/DEBUG (re-find #"[A-Z]" n) (not (str/starts-with? n "--")))
-                           (log/report! :warn (str "hammer: :style keys are CSS names, got " (pr-str sk)) nil))
-                         (.setProperty s n (str sv))))
+                       (set-css! s (name sk) sv))
                      nil)
                    nil v)
         (reduce-kv (fn [_ sk _]
@@ -274,7 +288,8 @@
   name (attr name, event type, or the tag's static classes). resolve: clone
   root → array of hole nodes. Kinds: 0 kid among siblings (node: its text
   node, also the region's end anchor), 1 sole kid (node: its element),
-  2 attr, 3 :class, 4 :style, 5 :value/:checked/:selected, 6 :on-*, 7 :ref."
+  2 attr, 3 :class, 4 :style, 5 :value/:checked/:selected, 6 :on-*, 7 :ref,
+  8 one CSS property of a literal :style map."
   [skel kinds names resolve]
   (Tpl. skel nil nil kinds names resolve))
 
@@ -295,7 +310,7 @@
 
 (defn- hiccup? [x]
   (and (not (scalar? x))
-       (or (instance? VNode x) (vector? x) (seq? x))))
+       (or (instance? VNode x) (instance? Kids x) (vector? x) (seq? x))))
 
 (defn- text-of [x]
   (cond
@@ -318,7 +333,7 @@
   (let [^js regs (.-inst v)
         old (when regs (aget regs i))]
     (if (hiccup? x)
-      (let [nu (push-kid! #js [] x)
+      (let [nu (if (instance? Kids x) (.-arr ^Kids x) (push-kid! #js [] x))
             el (if one? n (.-parentNode n))
             end (when-not one? n)]
         (if old
@@ -353,6 +368,7 @@
     4 (when (not= o x) (set-style! n o x))
     5 (set-prop! n nm x)
     6 (set-on! n nm x (nil? o))
+    8 (when (not= o x) (set-css! (.-style n) nm x))
     nil))
 
 (defn- create-tpl!
@@ -656,6 +672,34 @@
                   (.insertBefore el (node-of (aget nu (+ s i))) (if (< at nn) (node-of (aget nu at)) end))
                   (recur (dec i) k))))))))))
 
+(defn- patch-kept!
+  "When nu's keys are old's (unique) keys, in order, with at most one run of
+  old kids missing, patches without building a key index and returns true;
+  else returns false, having done nothing."
+  [^js el ^js old ^js nu depth]
+  (let [no (alength old)
+        nn (alength nu)
+        gap (- no nn)
+        same (fn [i j]
+               (let [a (.-key ^VNode (aget old i)) b (.-key ^VNode (aget nu j))]
+                 (or (identical? a b) (= a b))))]
+    (if (neg? gap)
+      false
+      (let [s (loop [i 0] (if (and (< i nn) (same i i)) (recur (inc i)) i))]
+        (if-not (loop [j s] (or (== j nn) (and (same (+ j gap) j) (recur (inc j)))))
+          false
+          (do (set! (.-__keyed nu) true)
+              (dotimes [i s] (patch! (aget old i) (aget nu i) depth))
+              (dotimes [g gap]
+                (let [o (aget old (+ s g))]
+                  (.removeChild el (node-of o))
+                  (unmount! o)))
+              (loop [j s]
+                (when (< j nn)
+                  (patch! (aget old (+ j gap)) (aget nu j) depth)
+                  (recur (inc j))))
+              true))))))
+
 (defn- patch-kids! [^js el ^js old ^js nu depth end]
   (cond
     (zero? (alength nu))
@@ -663,6 +707,8 @@
 
     (zero? (alength old)) ; nothing to match: skip building the key index
     (insert-from! el nu 0 (alength nu) end depth)
+
+    (and (true? (.-__keyed old)) (patch-kept! el old nu depth)) nil
 
     :else
     (let [m (key-index nu)
