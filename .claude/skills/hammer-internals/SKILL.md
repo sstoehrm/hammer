@@ -224,7 +224,7 @@ reports) or `hammer.test-util/capture-errors`/`capture-warnings` (which do that
 and also return the console args). Use `renders`/`reset-renders!` to assert which
 components re-rendered and `reset-app!` as a `:before` fixture. Run with
 `npm test`; `bb loc` reports the core size. CI also runs
-`clojure -M:lint --fail-level error --lint src test examples/*/src size bench/canvas/src`,
+`clojure -M:lint --fail-level error --lint src test examples/*/src size bench/canvas/src bench/dom/src`,
 `bb sizes` (fails if a bundle carries another variant's namespaces) and
 release builds of the benches and examples, where a warning can be an error.
 
